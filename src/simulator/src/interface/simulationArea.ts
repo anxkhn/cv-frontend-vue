@@ -1,4 +1,5 @@
 import { EventQueue } from "../eventQueue";
+import type Scope from "../circuit";
 export interface SimulationArea {
   canvas: HTMLCanvasElement;
   context: CanvasRenderingContext2D | null;
@@ -32,6 +33,11 @@ export interface SimulationArea {
   mouseDown: boolean;
   ClockInterval: NodeJS.Timeout | null;
   touch: boolean;
+  /**
+   * The current pointer gesture moving a selection of more than one object: the circuit it
+   * started in and the objects selected when it started.
+   */
+  groupDrag: { scope: Scope; objects: any[] } | null;
   timer: () => void;
   setup: () => void;
   changeClockTime: (t: number) => void;

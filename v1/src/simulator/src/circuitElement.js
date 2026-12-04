@@ -360,6 +360,18 @@ export default class CircuitElement {
                 }
             }
             simulationArea.selected = this.clicked = this.hover
+            if (this.clicked) {
+                const group =
+                    !simulationArea.shiftDown &&
+                    simulationArea.multipleObjectSelections.length > 1 &&
+                    simulationArea.multipleObjectSelections.includes(this)
+                simulationArea.groupDrag = group
+                    ? {
+                          scope: globalScope,
+                          objects: simulationArea.multipleObjectSelections.slice(),
+                      }
+                    : null
+            }
 
             update |= this.clicked
         } else {

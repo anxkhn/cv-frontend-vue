@@ -454,6 +454,12 @@ async function importSingleScope(
     ? restoreIntermediateNodes(scope, layout.intermediateNodes, instanceMap, nets)
     : [];
 
+  // The nets above are the connections; do not also join nodes that merely overlap
+  for (const node of scope.allNodes) {
+    node.prevx = node.absX();
+    node.prevy = node.absY();
+  }
+
   restoreScopeMetadata(scope, circuitData, layout);
 
   const allErrors = [...annotationErrors, ...wireErrors, ...stateErrors, ...routingErrors];
