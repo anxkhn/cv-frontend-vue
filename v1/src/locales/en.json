@@ -241,7 +241,8 @@
                 "reset": "Reset",
                 "import_csv": "Import CSV",
                 "export_csv": "Export CSV",
-                "attach": "Attach"
+                "attach": "Attach",
+                "invalid_bitwidth": "Testbench: bit widths must be whole numbers from 1 to 64"
             }
         },
         "tooltip": {
