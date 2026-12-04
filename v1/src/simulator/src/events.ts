@@ -2,13 +2,14 @@
 import Scope, { scopeList, switchCircuit, newCircuit } from "./circuit";
 
 import { loadScope } from "./data/load";
+import { restoreRAMData } from "./sequential/RAM";
 import {
   scheduleUpdate,
   updateSimulationSet,
   updateSubcircuitSet,
   forceResetNodesSet,
 } from "./engine";
-import { backUp } from "./data/backupCircuit";
+import { backUp, stripRuntimeKeys } from "./data/backupCircuit";
 import { getNextPosition } from "./modules";
 import { generateId } from "./utils";
 import { simulationArea } from "./simulationArea";
@@ -136,7 +137,8 @@ export function cut(copyList: any[]): string | undefined {
   const oldOy = globalScope.oy;
   const oldScale = globalScope.scale;
   const d = backUp(globalScope);
-  loadScope(tempScope, d);
+  loadScope(tempScope, d, true);
+  restoreRAMData(globalScope, tempScope);
   scopeList[tempScope.id] = tempScope;
 
   for (let i = 0; i < copyList.length; i++) {
@@ -183,12 +185,12 @@ export function cut(copyList: any[]): string | undefined {
 
   updateSimulationSet(true);
 
-  let data: any = backUp(globalScope);
+  let data: any = stripRuntimeKeys(backUp(globalScope));
   data.logixClipBoardData = true;
   const dependencyList = globalScope.getDependencies();
   data.dependencies = {};
   Object.keys(dependencyList).forEach((dependency) => {
-    data.dependencies[dependency] = backUp(scopeList[dependency]);
+    data.dependencies[dependency] = stripRuntimeKeys(backUp(scopeList[dependency]));
   });
   data.logixClipBoardData = true;
   data = JSON.stringify(data);
@@ -222,7 +224,8 @@ export function copy(copyList: any[], cutflag: boolean = false): string | undefi
   const d = backUp(globalScope);
   const oldTestbenchData = globalScope.testbenchData;
 
-  loadScope(tempScope, d);
+  loadScope(tempScope, d, true);
+  restoreRAMData(globalScope, tempScope);
   scopeList[tempScope.id] = tempScope;
 
   if (cutflag) {
@@ -271,7 +274,7 @@ export function copy(copyList: any[], cutflag: boolean = false): string | undefi
 
   updateSimulationSet(true);
 
-  let data: any = backUp(globalScope);
+  let data: any = stripRuntimeKeys(backUp(globalScope));
   data.scopes = [];
   const dependencyList: Record<string, any> = {};
   const requiredDependencies = globalScope.getDependencies();
@@ -285,7 +288,7 @@ export function copy(copyList: any[], cutflag: boolean = false): string | undefi
       saveScope(dependencyList[id][i]);
     }
     completed[id] = true;
-    data.scopes.push(backUp(scopeList[id]));
+    data.scopes.push(stripRuntimeKeys(backUp(scopeList[id])));
   }
   for (let i = 0; i < requiredDependencies.length; i++) {
     saveScope(requiredDependencies[i]);

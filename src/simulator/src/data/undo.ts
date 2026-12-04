@@ -2,6 +2,7 @@
 import { layoutModeGet } from "../layoutMode";
 import Scope, { scopeList } from "../circuit";
 import { loadScope } from "./load";
+import { restoreRAMData } from "../sequential/RAM";
 import { updateRestrictedElementsInScope } from "../restrictedElementDiv";
 import { errorDetectedGet, errorDetectedSet, forceResetNodesSet } from "../engine";
 import { backUp, scheduleBackup } from "./backupCircuit";
@@ -71,7 +72,8 @@ function popLastBackup(scope: Scope): string | undefined {
 function createTempScope(scope: Scope): { tempScope: Scope; restoredData: string } | undefined {
   try {
     const tempScope = new Scope(scope.name);
-    loadScope(tempScope, JSON.parse(scope.backups[scope.backups.length - 2]));
+    loadScope(tempScope, JSON.parse(scope.backups[scope.backups.length - 2]), true);
+    restoreRAMData(scope, tempScope);
 
     tempScope.backups = scope.backups;
     tempScope.history = scope.history;

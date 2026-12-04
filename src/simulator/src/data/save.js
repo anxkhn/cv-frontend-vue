@@ -2,7 +2,7 @@ import { scopeList } from '../circuit'
 import { resetup } from '../setup'
 import { update, updateSubcircuitSet } from '../engine'
 import { stripTags, showMessage } from '../utils'
-import { backUp } from './backupCircuit'
+import { backUp, stripRuntimeKeys } from './backupCircuit'
 import { simulationArea } from '../simulationArea'
 import { backgroundArea } from '../backgroundArea'
 import { findDimensions } from '../canvasApi'
@@ -130,7 +130,7 @@ export async function generateSaveData(name, setName = true) {
         // in/out nodes compared to the localscope input/output objects.
         updateSubcircuitSet(true);
         update(scopeList[id], true) // For any pending integrity checks on subcircuits
-        data.scopes.push(backUp(scopeList[id]))
+        data.scopes.push(stripRuntimeKeys(backUp(scopeList[id])))
     }
 
     // Save all circuits
