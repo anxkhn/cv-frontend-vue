@@ -249,14 +249,19 @@ export default class Wire {
     createNode2: () => Node,
   ): boolean {
     if (current1 !== expected1) {
-      this.converge(createNode1());
+      this.convergeRoutedNode(createNode1());
       return true;
     }
     if (current2 !== expected2) {
-      this.converge(createNode2());
+      this.convergeRoutedNode(createNode2());
       return true;
     }
     return false;
+  }
+
+  private convergeRoutedNode(n: Node): void {
+    n.autoRouted = true;
+    this.converge(n);
   }
 
   private getWireColor(): string {

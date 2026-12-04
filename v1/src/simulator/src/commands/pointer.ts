@@ -31,6 +31,14 @@ import { useSimulatorMobileStore } from "#/store/simulatorMobileStore";
 import { zoomBy } from "./zoom";
 
 type PointerLikeEvent = MouseEvent | TouchEvent;
+/** A selected object as moved by a group drag. */
+type GrabbedObject = {
+  clicked: boolean;
+  wasClicked: boolean;
+  objectType?: string;
+  drag(): void;
+  releaseClick?(): void;
+};
 
 const unit = 10;
 
@@ -187,6 +195,23 @@ export function resetPinch(): void {
 export function panStart(e: PointerLikeEvent): void {
   coordinate = getCoordinate(e);
   simulationArea.mouseDown = true;
+  // End a selection drag released outside the canvas, in the circuit where it started: drop its click state,
+  // so this press can neither finish it as a wire nor resume it, and settle its moved nodes
+  const gesture = simulationArea.groupDrag;
+  if (gesture) {
+    gesture.scope.allNodes.forEach((node) => {
+      node.wasClicked = false;
+    });
+    for (const obj of gesture.objects as GrabbedObject[]) {
+      obj.clicked = false;
+      obj.wasClicked = false;
+      if (obj.objectType == "SubCircuit") obj.releaseClick?.();
+    }
+  }
+  globalScope.allNodes
+    .filter((node) => node.selectionDragged)
+    .forEach((node) => node.settlePosition());
+  simulationArea.groupDrag = null;
   // Deselect Input
   if (document.activeElement instanceof HTMLElement) {
     document.activeElement.blur();
@@ -280,6 +305,14 @@ export function panMove(e: PointerLikeEvent): void {
  */
 export function panStop(e: PointerLikeEvent): void {
   const simulatorMobileStore = useSimulatorMobileStore();
+  // Apply the pointer's last move to the group before any moved node connects at an older position.
+  // Only objects that started the drag and are still selected move, and only in the circuit where it started.
+  const gesture = simulationArea.groupDrag;
+  if (gesture && simulationArea.mouseDown && gesture.scope === globalScope && !layoutModeGet()) {
+    for (const obj of gesture.objects) {
+      if (simulationArea.multipleObjectSelections.includes(obj)) (obj as GrabbedObject).drag();
+    }
+  }
   simulationArea.mouseDown = false;
   if (simulationArea.touch && (e as TouchEvent).touches.length < 2) {
     resetPinch();

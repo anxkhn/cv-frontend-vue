@@ -41,6 +41,7 @@ const simulationArea: SimulationArea = {
   mouseDown: false,
   ClockInterval: null,
   touch: false,
+  groupDrag: null,
 
   timer() {
     const _clickTimer = setTimeout(() => {

@@ -100,6 +100,12 @@ export function paste(copyData: string): void {
     }
   }
 
+  // Pasted nodes keep the clipboard's connections and do not join whatever they are pasted onto
+  tempScope.allNodes.forEach((node) => {
+    node.prevx = node.absX();
+    node.prevy = node.absY();
+  });
+
   Object.keys(tempScope).forEach((l) => {
     if (tempScope[l] instanceof Array && l !== "objects" && l !== "CircuitElement") {
       globalScope[l].push(...tempScope[l]);

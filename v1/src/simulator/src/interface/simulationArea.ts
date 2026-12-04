@@ -3,6 +3,7 @@ import type { ICircuitElement } from "../types/circuitElement.types";
 import type Wire from "../wire";
 import type Node from "../node";
 import type LayoutNode from "../layout/layoutNode";
+import type Scope from "../circuit";
 
 /** Anything that can be selected/hovered on the canvas. */
 export type SelectableElement = ICircuitElement | Wire | Node | LayoutNode;
@@ -46,6 +47,11 @@ export interface SimulationArea {
   mouseDown: boolean;
   ClockInterval: NodeJS.Timeout | null;
   touch: boolean;
+  /**
+   * The current pointer gesture moving a selection of more than one object: the circuit it
+   * started in and the objects selected when it started.
+   */
+  groupDrag: { scope: Scope; objects: SelectableElement[] } | null;
   timer: () => void;
   setup: () => void;
   changeClockTime: (t: number) => void;
