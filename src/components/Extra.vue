@@ -38,6 +38,7 @@
     <div id="MessageDiv">
         <div v-for="mes in useState().successMessages" class='alert alert-success' role='alert'> {{ mes }}</div>
         <div v-for="error in useState().errorMessages" class='alert alert-danger' role='alert'> {{ error }}</div>
+        <ConflictMessage />
     </div>
     <!-- --------------------------------------------------------------------------------------------- -->
 
@@ -272,6 +273,7 @@ import { paste } from '#/simulator/src/events'
 import  { panStart, panMove, panStop } from '#/simulator/src/listeners'
 import { useSimulatorMobileStore } from '#/store/simulatorMobileStore'
 import { useState } from '#/store/SimulatorStore/state'
+import ConflictMessage from '#/components/ConflictMessage.vue'
 import { reactive, ref, watch } from 'vue'
 
 const simulatorMobileStore = useSimulatorMobileStore()

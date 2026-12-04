@@ -4,7 +4,12 @@ import Scope, { scopeList } from "../circuit";
 import { loadScope } from "./load";
 import { restoreRAMData } from "../sequential/RAM";
 import { updateRestrictedElementsInScope } from "../restrictedElementDiv";
-import { errorDetectedGet, errorDetectedSet, forceResetNodesSet } from "../engine";
+import {
+  errorDetectedGet,
+  errorDetectedSet,
+  errorFromConflictGet,
+  forceResetNodesSet,
+} from "../engine";
 import { backUp, scheduleBackup } from "./backupCircuit";
 import { projectSavedSet } from "./project";
 
@@ -24,6 +29,7 @@ export default function undo(scope: Scope = globalScope): void {
   if (scope.backups.length < 2) return;
 
   const previousError = errorDetectedGet();
+  const previousFromConflict = errorFromConflictGet();
   const { ox, oy, scale } = saveGlobalScopePosition();
   resetGlobalScopePosition();
 
@@ -37,7 +43,7 @@ export default function undo(scope: Scope = globalScope): void {
     (window as any).loading = false;
   }
   if (!restored) {
-    errorDetectedSet(previousError);
+    errorDetectedSet(previousError, previousFromConflict);
     return;
   }
 

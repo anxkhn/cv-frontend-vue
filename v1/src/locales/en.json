@@ -9,6 +9,7 @@
         "report_issue": "Report an issue",
         "restricted_elements_used": "Restricted elements used:",
         "made_with_circuitverse": "Made With CircuitVerse",
+        "show_conflict": "Show",
         "layout": {
             "layout_elements": "Layout Elements",
             "no_elements_available": "No layout elements available"

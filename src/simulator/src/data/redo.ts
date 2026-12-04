@@ -4,7 +4,12 @@ import Scope, { scopeList } from "../circuit";
 import { loadScope } from "./load";
 import { restoreRAMData } from "../sequential/RAM";
 import { updateRestrictedElementsInScope } from "../restrictedElementDiv";
-import { errorDetectedGet, errorDetectedSet, forceResetNodesSet } from "../engine";
+import {
+  errorDetectedGet,
+  errorDetectedSet,
+  errorFromConflictGet,
+  forceResetNodesSet,
+} from "../engine";
 import { backUp, scheduleBackup } from "./backupCircuit";
 import { projectSavedSet } from "./project";
 
@@ -37,6 +42,7 @@ export default function redo(scope: ExtendedScope = globalScope): void {
   if (scope.history.length === 0) return;
 
   const previousError = errorDetectedGet();
+  const previousFromConflict = errorFromConflictGet();
 
   // Store the current view state
   const backupOx: number = globalScope.ox;
@@ -71,7 +77,7 @@ export default function redo(scope: ExtendedScope = globalScope): void {
     // backup does not mistake a different connection order for a new edit
     restoredData = JSON.stringify(backUp(tempScope));
   } catch (error) {
-    errorDetectedSet(previousError);
+    errorDetectedSet(previousError, previousFromConflict);
     console.error("Failed to restore redo backup:", error);
     return;
   } finally {
