@@ -17,6 +17,7 @@ export interface State {
   }[];
   errorMessages: string[];
   successMessages: string[];
+  conflictMessage: string;
   circuit_name_clickable: boolean;
   dialogBox: {
     combinationalanalysis_dialog: boolean;
@@ -49,6 +50,7 @@ export const useState = defineStore("simulatorStore.state", {
       circuit_list: [],
       errorMessages: [],
       successMessages: [],
+      conflictMessage: "",
       circuit_name_clickable: false,
       dialogBox: {
         combinationalanalysis_dialog: false,
