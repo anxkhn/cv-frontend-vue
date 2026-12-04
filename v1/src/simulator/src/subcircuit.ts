@@ -12,7 +12,8 @@ import {
   forceResetNodesSet,
 } from "./engine";
 import { loadScope } from "./data/load";
-import { showError } from "./utils";
+import { restoreRAMData } from "./sequential/RAM";
+import { showError, generateId } from "./utils";
 
 import Node, { findNode } from "./node";
 import { fillText, correctWidth, rect2 } from "./canvasApi";
@@ -65,6 +66,7 @@ export default class SubCircuit extends CircuitElement implements ICircuitElemen
   directionFixed: boolean;
   fixedBitWidth: boolean;
   savedData: any;
+  runtimeKey: string;
   inputNodes: SubCircuitNode[];
   outputNodes: SubCircuitNode[];
   localScope: any;
@@ -94,6 +96,8 @@ export default class SubCircuit extends CircuitElement implements ICircuitElemen
     this.directionFixed = true;
     this.fixedBitWidth = true;
     this.savedData = savedData;
+    // Identifies the instance across rebuilds of its circuit, see restoreRAMData
+    this.runtimeKey = savedData?.runtimeKey || generateId();
     this.inputNodes = [];
     this.outputNodes = [];
     this.localScope = new Scope();
@@ -229,7 +233,7 @@ export default class SubCircuit extends CircuitElement implements ICircuitElemen
    */
   buildCircuit(): void {
     const subcircuitScope = scopeList[this.id];
-    loadScope(this.localScope, this.data);
+    loadScope(this.localScope, this.data, true);
     this.localScope.name = this.data.name;
     this.lastUpdated = this.localScope.timeStamp;
     updateSimulationSet(true);
@@ -276,8 +280,10 @@ export default class SubCircuit extends CircuitElement implements ICircuitElemen
    */
   reBuildCircuit(): void {
     this.data = JSON.parse(scheduleBackup(scopeList[this.id]));
+    const oldScope = this.localScope;
     this.localScope = new Scope(this.data.name);
-    loadScope(this.localScope, this.data);
+    loadScope(this.localScope, this.data, true);
+    restoreRAMData(oldScope, this.localScope);
     this.lastUpdated = this.localScope.timeStamp;
     this.scope.timeStamp = this.localScope.timeStamp;
   }
@@ -521,6 +527,8 @@ export default class SubCircuit extends CircuitElement implements ICircuitElemen
       inputNodes: this.inputNodes.map(findNode),
       outputNodes: this.outputNodes.map(findNode),
       version: this.version,
+      // Removed from data that leaves the session, see stripRuntimeKeys
+      runtimeKey: this.runtimeKey,
     };
     return data;
   }
