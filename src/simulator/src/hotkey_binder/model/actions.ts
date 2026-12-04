@@ -286,6 +286,17 @@ export const moveElement = (direct: DirectionType) => (): void => {
     const newPosition = calculateNewPosition(direct, x, y);
     simulationArea.lastSelected.x = newPosition.x;
     simulationArea.lastSelected.y = newPosition.y;
+    // A nudge while a group drag is still held moves a member of the group, which must not join another net
+    const gesture = simulationArea.groupDrag;
+    if (
+      gesture &&
+      simulationArea.mouseDown &&
+      gesture.scope === globalScope &&
+      gesture.objects.includes(simulationArea.lastSelected) &&
+      simulationArea.lastSelected.objectType === "Node"
+    ) {
+      (simulationArea.lastSelected as { selectionDragged?: boolean }).selectionDragged = true;
+    }
     updateSystem();
   }
 };
