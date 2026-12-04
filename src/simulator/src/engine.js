@@ -8,12 +8,19 @@ import plotArea from './plotArea'
 import { simulationArea } from './simulationArea'
 import { dots, canvasMessage, findDimensions, rect2 } from './canvasApi'
 import { showProperties, prevPropertyObjGet } from './ux'
-import { showError } from './utils'
 import miniMapArea from './minimap'
 import { resetup } from './setup'
 import { verilogModeGet } from './Verilog2CV'
 import { renderOrder, updateOrder } from './metadata'
 import ContentionPendingData from './contention'
+import {
+    clearConflict,
+    drawConflict,
+    refreshConflict,
+    reportContention,
+    reportStackLimit,
+    startConflictCheck,
+} from './conflict'
 
 /**
  * Core of the simulation and rendering algorithm.
@@ -160,14 +167,26 @@ export function forceResetNodesSet(param) {
  * @category engine
  */
 var errorDetected = false
+// Whether the error was reported by conflict.js, which lifts it after a change
+var errorFromConflict = false
 
 /**
  * used to set errorDetected
  * @param {boolean} param
+ * @param {boolean} fromConflict - set by conflict.js for its own reports
  * @category engine
  */
-export function errorDetectedSet(param) {
+export function errorDetectedSet(param, fromConflict = false) {
     errorDetected = param
+    errorFromConflict = param && fromConflict
+}
+
+/**
+ * @returns {boolean} whether the current error was reported by conflict.js
+ * @category engine
+ */
+export function errorFromConflictGet() {
+    return errorFromConflict
 }
 
 /**
@@ -271,6 +290,7 @@ export function renderCanvas(scope) {
             scope[renderOrder[i]][j].draw()
         }
     }
+    drawConflict(scope)
     // Show any message
     if (canvasMessageData.string !== undefined) {
         canvasMessage(
@@ -414,11 +434,12 @@ export function play(scope = globalScope, resetNodes = false) {
     if (errorDetected) return // Don't simulate until error is fixed
     if (loading === true) return // Don't simulate until loaded
 
+    const conflictReset = startConflictCheck(scope)
     simulationArea.simulationQueue.reset()
     plotArea.setExecutionTime() // Waveform thing
     resetNodeHighlights(scope)
     // Reset Nodes if required
-    const nodesReset = resetNodes || forceResetNodes
+    const nodesReset = resetNodes || forceResetNodes || conflictReset
     if (nodesReset) {
         scope.reset()
         simulationArea.simulationQueue.reset()
@@ -453,26 +474,22 @@ export function play(scope = globalScope, resetNodes = false) {
         stepCount++
         if (stepCount > 1000000) {
             // Cyclic or infinite Circuit Detection
-            showError(
-                'Simulation Stack limit exceeded: maybe due to cyclic paths or contention'
-            )
+            reportStackLimit(elem)
             forceResetNodesSet(true)
         }
     }
     // Check for Contentions
     if (simulationArea.contentionPending.size() > 0) {
-        for (const [
-            ourNode,
-            theirNode,
-        ] of simulationArea.contentionPending.nodes()) {
+        const contentions = simulationArea.contentionPending.nodes()
+        for (const [ourNode, theirNode] of contentions) {
             ourNode.highlighted = true
             theirNode.highlighted = true
         }
 
         forceResetNodesSet(true)
-        showError(
-            'Contention Error: One or more bus contentions in the circuit (check highlighted nodes)'
-        )
+        reportContention(contentions)
+    } else if (!errorDetected) {
+        clearConflict()
     }
 }
 
@@ -591,6 +608,7 @@ export function update(scope = globalScope, updateEverything = false) {
             }
         }
     }
+    refreshConflict()
     // Run simulation
     if (updateSimulation) {
         play()

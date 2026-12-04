@@ -24,7 +24,9 @@
                 </div>
             </div> -->
             <!-- <% end %> -->
-            <div id="MessageDiv"></div>
+            <div id="MessageDiv">
+                <ConflictMessage />
+            </div>
 
             <div
                 id="canvasArea"
@@ -179,6 +181,7 @@ import { ZoomIn, ZoomOut } from '#/simulator/src/listeners'
 import { setup } from '#/simulator/src/setup'
 import startListeners from '#/simulator/src/embedListeners'
 import TabsBar from '#/components/TabsBar/TabsBar.vue'
+import ConflictMessage from '#/components/ConflictMessage.vue'
 import { updateThemeForStyle } from '#/simulator/src/themer/themer'
 import { THEME, ThemeType } from '#/assets/constants/theme'
 // import { time } from 'console'
