@@ -2,6 +2,7 @@
 import { layoutModeGet } from "../layoutMode";
 import Scope, { scopeList } from "../circuit";
 import { loadScope } from "./load";
+import { restoreRAMData } from "../sequential/RAM";
 import { updateRestrictedElementsInScope } from "../restrictedElementDiv";
 import { errorDetectedGet, errorDetectedSet, forceResetNodesSet } from "../engine";
 import { backUp, scheduleBackup } from "./backupCircuit";
@@ -57,7 +58,8 @@ export default function redo(scope: ExtendedScope = globalScope): void {
   // Load the scope data
   try {
     tempScope = new Scope(scope.name) as ExtendedScope;
-    loadScope(tempScope, JSON.parse(redoData));
+    loadScope(tempScope, JSON.parse(redoData), true);
+    restoreRAMData(scope, tempScope);
 
     // Transfer persistent properties
     tempScope.backups = scope.backups;
