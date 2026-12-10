@@ -2,8 +2,16 @@
 import { layoutModeGet } from "../layoutMode";
 import Scope, { scopeList } from "../circuit";
 import { loadScope } from "./load";
+import { restoreRAMData } from "../sequential/RAM";
 import { updateRestrictedElementsInScope } from "../restrictedElementDiv";
-import { forceResetNodesSet } from "../engine";
+import {
+  errorDetectedGet,
+  errorDetectedSet,
+  errorFromConflictGet,
+  forceResetNodesSet,
+} from "../engine";
+import { backUp, scheduleBackup } from "./backupCircuit";
+import { projectSavedSet } from "./project";
 
 // Extend the Scope type to include missing properties
 interface ExtendedScope extends Scope {
@@ -27,8 +35,14 @@ declare var loading: boolean;
  * @category data
  */
 export default function redo(scope: ExtendedScope = globalScope): void {
-  if (layoutModeGet()) return;
+  if (layoutModeGet() || scope.history.length === 0) return;
+  // Record edits made since the last mousedown; a new edit clears the redo history
+  // instead of being overwritten by the redone state
+  scheduleBackup(scope);
   if (scope.history.length === 0) return;
+
+  const previousError = errorDetectedGet();
+  const previousFromConflict = errorFromConflictGet();
 
   // Store the current view state
   const backupOx: number = globalScope.ox;
@@ -40,22 +54,40 @@ export default function redo(scope: ExtendedScope = globalScope): void {
   globalScope.oy = 0;
 
   // Create a temporary scope
-  const tempScope: ExtendedScope = new Scope(scope.name) as ExtendedScope;
+  let tempScope: ExtendedScope;
+  let restoredData: string;
   loading = true;
 
-  // Get the redo data and update history
-  const redoData: string = scope.history.pop()!;
-  scope.backups.push(redoData);
+  // Get the redo data and update history only after loading succeeds.
+  const redoData = scope.history[scope.history.length - 1];
 
   // Load the scope data
-  loadScope(tempScope, JSON.parse(redoData));
+  try {
+    tempScope = new Scope(scope.name) as ExtendedScope;
+    loadScope(tempScope, JSON.parse(redoData), true);
+    restoreRAMData(scope, tempScope);
 
-  // Transfer persistent properties
-  tempScope.backups = scope.backups;
-  tempScope.history = scope.history;
-  tempScope.id = scope.id;
-  tempScope.name = scope.name;
-  tempScope.testbenchData = scope.testbenchData;
+    // Transfer persistent properties
+    tempScope.backups = scope.backups;
+    tempScope.history = scope.history;
+    tempScope.id = scope.id;
+    tempScope.name = scope.name;
+    tempScope.testbenchData = scope.testbenchData;
+    // Keep the restored entry identical to how the loaded circuit serializes, so the next
+    // backup does not mistake a different connection order for a new edit
+    restoredData = JSON.stringify(backUp(tempScope));
+  } catch (error) {
+    errorDetectedSet(previousError, previousFromConflict);
+    console.error("Failed to restore redo backup:", error);
+    return;
+  } finally {
+    globalScope.ox = backupOx;
+    globalScope.oy = backupOy;
+    loading = false;
+  }
+
+  scope.history.pop();
+  scope.backups.push(restoredData);
 
   // Update the scope list
   scopeList[scope.id] = tempScope;
@@ -69,6 +101,7 @@ export default function redo(scope: ExtendedScope = globalScope): void {
   globalScope.scale = backupScale;
 
   loading = false;
+  projectSavedSet(false);
   forceResetNodesSet(true);
 
   // Update restricted elements

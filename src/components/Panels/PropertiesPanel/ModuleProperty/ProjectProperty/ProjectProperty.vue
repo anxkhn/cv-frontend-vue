@@ -1,7 +1,6 @@
 <template>
     <p>
-        <span>Project:</span>
-        <!-- class="objectPropertyAttribute" -->
+        <span>{{ $t('simulator.panel_body.project_property.project') }}</span>
         <input
             id="projname"
             type="text"
@@ -9,11 +8,13 @@
             name="setProjectName"
             v-model="projectStore.project.name"
             :oninput="projectStore.setProjectNameDefined"
+            maxlength="60"
+            @blur="onProjnameBlur"
         />
     </p>
 
     <p>
-        <span>Circuit:</span>
+        <span>{{ $t('simulator.panel_body.project_property.circuit') }}</span>
         <input
             :ref="circnameInput"
             id="circname"
@@ -22,12 +23,14 @@
             type="text"
             autocomplete="off"
             name="changeCircuitName"
-            :value="SimulatorState.activeCircuit?.name"
+            :value="circuitNameDraft"
+            @input="circuitNameDraft = ($event.target as HTMLInputElement).value"
+            @blur="onCircnameBlur"
         />
     </p>
 
     <InputGroups
-        property-name="Clock Time (ms):"
+        :property-name="$t('simulator.panel_body.project_property.clock_time')"
         :property-value="(simulationArea as any).timePeriod"
         property-value-type="number"
         value-min="50"
@@ -37,7 +40,9 @@
     />
 
     <p>
-        <span>Clock Enabled:</span>
+        <span>{{
+            $t('simulator.panel_body.project_property.clock_enabled')
+        }}</span>
         <label class="switch">
             <input
                 type="checkbox"
@@ -50,7 +55,7 @@
     </p>
 
     <p>
-        <span>Lite Mode:</span>
+        <span>{{ $t('simulator.panel_body.project_property.lite_mode') }}</span>
         <label class="switch">
             <input
                 type="checkbox"
@@ -71,14 +76,14 @@
                 simulatorMobileStore.showCircuits = 'layout-elements'
             }"
         >
-            Edit Layout
+            {{ $t('simulator.panel_body.project_property.edit_layout') }}
         </button>
         <button
             type="button"
             class="panelButton btn btn-xs custom-btn--tertiary"
             @click.stop="closeCircuit(SimulatorState.activeCircuit)"
         >
-            Delete Circuit
+            {{ $t('simulator.panel_body.project_property.delete_circuit') }}
         </button>
     </p>
     <!-- <MessageBox
@@ -114,11 +119,41 @@ import { closeCircuit } from '#/components/helpers/deleteCircuit/DeleteCircuit.v
 import { useSimulatorMobileStore } from '#/store/simulatorMobileStore'
 import { watch } from 'vue'
 import { ref } from 'vue'
+import { changeCircuitName } from '#/simulator/src/circuit'
 
 const projectStore = useProjectStore()
 const SimulatorState = <SimulatorStateType>useState()
 const circnameInput = ref<HTMLInputElement | null>(null)
+const circuitNameDraft = ref(SimulatorState.activeCircuit?.name ?? '')
+watch(
+    () => SimulatorState.activeCircuit?.id,
+    () => {
+        circuitNameDraft.value = SimulatorState.activeCircuit?.name ?? ''
+    }
+)
+
+watch(
+    () => SimulatorState.activeCircuit?.name,
+    () => {
+        if (document.activeElement?.id !== 'circname') {
+            circuitNameDraft.value = SimulatorState.activeCircuit?.name ?? ''
+        }
+    }
+)
+
+function onCircnameBlur() {
+    if (!circuitNameDraft.value.trim()) {
+        circuitNameDraft.value = 'Untitled'
+        changeCircuitName('Untitled')
+    }
+}
 const simulatorMobileStore = useSimulatorMobileStore()
+
+function onProjnameBlur() {
+    if (!(projectStore.project.name ?? '').trim()) {
+        projectStore.project.name = 'Untitled'
+    }
+}
 
 watch(() => SimulatorState.circuit_name_clickable, () => {
     setTimeout(() => {
@@ -128,7 +163,7 @@ watch(() => SimulatorState.circuit_name_clickable, () => {
     }, 100)
 })
 // const circuitId: Ref<string | number> = ref(0)
-// const circuitName: Ref<string> = ref('Untitled-Cirucit')
+// const circuitName: Ref<string> = ref('Untitled-Circuit')
 // const ifPersistentShow: Ref<boolean> = ref(false)
 // const messageValue: Ref<string> = ref('')
 // const buttonArray: Ref<Array<buttonArrType>> = ref([

@@ -2,8 +2,16 @@
 import { layoutModeGet } from "../layoutMode";
 import Scope, { scopeList } from "../circuit";
 import { loadScope } from "./load";
+import { restoreRAMData } from "../sequential/RAM";
 import { updateRestrictedElementsInScope } from "../restrictedElementDiv";
-import { forceResetNodesSet } from "../engine";
+import {
+  errorDetectedGet,
+  errorDetectedSet,
+  errorFromConflictGet,
+  forceResetNodesSet,
+} from "../engine";
+import { backUp, scheduleBackup } from "./backupCircuit";
+import { projectSavedSet } from "./project";
 
 // Declare global variables
 declare let globalScope: Scope;
@@ -15,21 +23,37 @@ declare let loading: boolean;
  * @category data
  */
 export default function undo(scope: Scope = globalScope): void {
-  if (layoutModeGet() || scope.backups.length < 2) return;
+  if (layoutModeGet()) return;
+  // Record edits made since the last mousedown so this step reverts only the latest one
+  if (scope.backups.length) scheduleBackup(scope);
+  if (scope.backups.length < 2) return;
 
+  const previousError = errorDetectedGet();
+  const previousFromConflict = errorFromConflictGet();
   const { ox, oy, scale } = saveGlobalScopePosition();
   resetGlobalScopePosition();
 
   loading = true;
-  const undoData = popLastBackup(scope);
-  if (!undoData) return;
+  let restored: { tempScope: Scope; restoredData: string } | undefined;
+  try {
+    restored = createTempScope(scope);
+  } finally {
+    globalScope.ox = ox;
+    globalScope.oy = oy;
+    loading = false;
+  }
+  if (!restored) {
+    errorDetectedSet(previousError, previousFromConflict);
+    return;
+  }
 
+  const { tempScope, restoredData } = restored;
+  const undoData = popLastBackup(scope)!;
   scope.history.push(undoData);
-
-  const tempScope = createTempScope(scope);
-  if (!tempScope) return;
+  tempScope.backups[tempScope.backups.length - 1] = restoredData;
 
   updateGlobalScope(tempScope, ox, oy, scale);
+  projectSavedSet(false);
   forceResetNodesSet(true);
   updateRestrictedElementsInScope();
 }
@@ -51,25 +75,26 @@ function popLastBackup(scope: Scope): string | undefined {
   return scope.backups.pop();
 }
 
-function createTempScope(scope: Scope): Scope | undefined {
-  const tempScope = new Scope(scope.name);
-  if (scope.backups.length === 0) return tempScope;
-
+function createTempScope(scope: Scope): { tempScope: Scope; restoredData: string } | undefined {
   try {
-    loadScope(tempScope, JSON.parse(scope.backups[scope.backups.length - 1]));
+    const tempScope = new Scope(scope.name);
+    loadScope(tempScope, JSON.parse(scope.backups[scope.backups.length - 2]), true);
+    restoreRAMData(scope, tempScope);
+
+    tempScope.backups = scope.backups;
+    tempScope.history = scope.history;
+    tempScope.id = scope.id;
+    tempScope.name = scope.name;
+    tempScope.testbenchData = scope.testbenchData;
+    // Keep the restored entry identical to how the loaded circuit serializes, so the next
+    // backup does not mistake a different connection order for a new edit
+    const restoredData = JSON.stringify(backUp(tempScope));
+
+    return { tempScope, restoredData };
   } catch (error) {
-    console.error("Failed to parse backup data:", error);
-    loading = false;
+    console.error("Failed to restore undo backup:", error);
     return undefined;
   }
-
-  tempScope.backups = scope.backups;
-  tempScope.history = scope.history;
-  tempScope.id = scope.id;
-  tempScope.name = scope.name;
-  tempScope.testbenchData = scope.testbenchData;
-
-  return tempScope;
 }
 
 function updateGlobalScope(tempScope: Scope, ox: number, oy: number, scale: number) {

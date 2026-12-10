@@ -24,7 +24,9 @@
                 </div>
             </div> -->
             <!-- <% end %> -->
-            <div id="MessageDiv"></div>
+            <div id="MessageDiv">
+                <ConflictMessage />
+            </div>
 
             <div
                 id="canvasArea"
@@ -179,6 +181,7 @@ import { ZoomIn, ZoomOut } from '#/simulator/src/listeners'
 import { setup } from '#/simulator/src/setup'
 import startListeners from '#/simulator/src/embedListeners'
 import TabsBar from '#/components/TabsBar/TabsBar.vue'
+import ConflictMessage from '#/components/ConflictMessage.vue'
 import { updateThemeForStyle } from '#/simulator/src/themer/themer'
 import { THEME, ThemeType } from '#/assets/constants/theme'
 // import { time } from 'console'
@@ -194,7 +197,17 @@ const timePeriod = ref(simulationArea.timePeriod)
 const clockEnabled = ref(simulationArea.clockEnabled)
 
 // Embed user preferences
-const theme = computed(() => route.query.theme);
+const selectedEmbedTheme = computed(() => {
+    const themeValue = route.query.theme;
+
+    if (typeof themeValue !== 'string') {
+        return THEME.default;
+    }
+
+    return Object.hasOwn(THEME, themeValue)
+    ? THEME[themeValue as keyof ThemeType]
+    : THEME.default;
+});
 const hasDisplayTitle = computed(() => route.query.display_title ? route.query.display_title === 'true' : false);
 const hasClockTime = computed(() => route.query.clock_time ? route.query.clock_time === 'true' : true);
 const hasFullscreen = computed(() => route.query.fullscreen ? route.query.fullscreen === 'true' : true);
@@ -246,8 +259,7 @@ onBeforeMount(() => {
 })
 
 onMounted(() => {
-    const themeValue = theme?.value as string;
-    updateThemeForStyle(THEME[themeValue as keyof ThemeType]);
+    updateThemeForStyle(selectedEmbedTheme.value);
 })
 
 onMounted(() => {

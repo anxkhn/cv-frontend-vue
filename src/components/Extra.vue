@@ -13,7 +13,7 @@
 
     <!-- --------------------------------------------------------------------------------------------- -->
     <!-- Circuit Elements Panel -->
-    <ElementsPanel v-if="!simulatorMobileStore.showMobileView"/>
+    <ElementsPanel v-if="!simulatorMobileStore.showMobileView && !simulatorMobileStore.isVerilog"/>
     <!-- --------------------------------------------------------------------------------------------- -->
 
     <!-- --------------------------------------------------------------------------------------------- -->
@@ -23,12 +23,12 @@
 
     <!-- --------------------------------------------------------------------------------------------- -->
     <!-- Timing Diagram Panel -->
-    <TimingDiagramPanel v-if="!simulatorMobileStore.showMobileView" />
+    <TimingDiagramPanel v-if="!simulatorMobileStore.showMobileView && !simulatorMobileStore.isVerilog" />
     <!-- --------------------------------------------------------------------------------------------- -->
 
     <!-- --------------------------------------------------------------------------------------------- -->
     <!-- Testbench -->
-    <TestBenchPanel v-if="!simulatorMobileStore.showMobileView" />
+    <TestBenchPanel v-show="!simulatorMobileStore.showMobileView" />
     <!-- --------------------------------------------------------------------------------------------- -->
     <TestBenchCreator v-if="!simulatorMobileStore.showMobileView" />
     <!-- --------------------------------------------------------------------------------------------- -->
@@ -38,16 +38,15 @@
     <div id="MessageDiv">
         <div v-for="mes in useState().successMessages" class='alert alert-success' role='alert'> {{ mes }}</div>
         <div v-for="error in useState().errorMessages" class='alert alert-danger' role='alert'> {{ error }}</div>
+        <ConflictMessage />
     </div>
     <!-- --------------------------------------------------------------------------------------------- -->
 
     <!-- --------------------------------------------------------------------------------------------- -->
     <!-- Verilog Editor Panel -->
-    <VerilogEditorPanel v-if="!simulatorMobileStore.showMobileView" />
+    <VerilogEditorPanel v-show="!simulatorMobileStore.showMobileView || simulatorMobileStore.isVerilog" />
 
-    <div id="code-window" class="code-window">
-        <textarea id="codeTextArea"></textarea>
-    </div>
+
     <VerilogEditorPanelMobile v-if="simulatorMobileStore.showMobileView && simulatorMobileStore.showVerilogPanel" />
     <!-- --------------------------------------------------------------------------------------------- -->
 
@@ -189,7 +188,7 @@
 
     <v-btn
       class="cir-btn"
-      @mousedown="(e: React.MouseEvent) => {
+      @mousedown="(e: MouseEvent) => {
         if(simulationArea.shiftDown == false) {
             simulationArea.shiftDown = true;
             selectMultiple = true;
@@ -274,6 +273,7 @@ import { paste } from '#/simulator/src/events'
 import  { panStart, panMove, panStop } from '#/simulator/src/listeners'
 import { useSimulatorMobileStore } from '#/store/simulatorMobileStore'
 import { useState } from '#/store/SimulatorStore/state'
+import ConflictMessage from '#/components/ConflictMessage.vue'
 import { reactive, ref, watch } from 'vue'
 
 const simulatorMobileStore = useSimulatorMobileStore()

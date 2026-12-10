@@ -1,0 +1,456 @@
+/* eslint-disable import/no-cycle */
+/**
+ * Reporting of simulation conflicts: bus contentions, bitwidth mismatches and
+ * runaway simulations. Unlike showError, the message stays until the conflict
+ * is resolved or the user closes it, and the nodes, wires and elements involved
+ * are outlined in red on the canvas.
+ * @category conflict
+ */
+import { simulationArea } from "./simulationArea";
+import { arc, correctWidth, drawLine, rect2 } from "./canvasApi";
+import {
+  errorDetectedSet,
+  errorFromConflictGet,
+  gridUpdateSet,
+  scheduleUpdate,
+  updateCanvasSet,
+  updateSimulationSet,
+} from "./engine";
+import { scopeList } from "./circuit";
+import { showError } from "./utils";
+import { useState } from "#/store/SimulatorStore/state";
+
+// Nodes and circuit elements are untyped JS objects (node.js, circuitElement.js).
+type Node = any;
+type CircuitElement = any;
+type Scope = any;
+
+interface Conflict {
+  type: string;
+  message: string;
+  nodes: Set<Node>;
+  elements: CircuitElement[];
+  drivers: string;
+  wiring: string | undefined;
+  dismissed: boolean;
+}
+
+// Conflict found by the last simulation of each circuit
+const conflicts = new Map<Scope, Conflict>();
+// Closed conflict of each circuit dropped after an edit, kept so that it stays
+// closed if the edit did not change its drivers
+const closedConflicts = new WeakMap<Scope, Conflict>();
+// Circuits to simulate from reset nodes on their next run: wires that settled
+// before may hide a fault that is still there. Kept per circuit so that a run
+// of another circuit does not use it up.
+const resetPending = new WeakSet<Scope>();
+// Circuit being simulated by play(), the one new conflicts belong to
+let simulatedScope: Scope;
+// Circuit viewed at the last refreshConflict()
+let viewedScope: Scope;
+// Message currently shown
+let shownMessage = "";
+// Numbers of nodes and elements, for wiring() and driverKey()
+const objectIds = new WeakMap<Node | CircuitElement, number>();
+let objectCount = 0;
+
+/**
+ * Nodes connected to node by wires or paired tunnels, also across subcircuit
+ * boundaries unless scope is given.
+ */
+function connectedNodes(node: Node, scope?: Scope): Set<Node> {
+  const nodes = new Set<Node>([node]);
+  const stack = [node];
+  const visit = (next: Node) => {
+    if (!nodes.has(next) && (!scope || next.scope === scope)) {
+      nodes.add(next);
+      stack.push(next);
+    }
+  };
+  while (stack.length) {
+    const current = stack.pop();
+    current.connections.forEach(visit);
+    if (current.parent.objectType === "Tunnel") {
+      const tunnel = current.parent;
+      const paired: CircuitElement[] = tunnel.scope.tunnelList[tunnel.identifier] || [];
+      paired.forEach((other) => visit(other.inp1));
+    }
+  }
+  return nodes;
+}
+
+function isPin(node: Node): boolean {
+  return node.parent !== node.scope.root;
+}
+
+function isDriver(node: Node): boolean {
+  const element = node.parent;
+  return (
+    node.type === NODE_OUTPUT &&
+    node.value !== undefined &&
+    element.objectType !== "SubCircuit" &&
+    !node.subcircuitOverride &&
+    element.isResolvable() &&
+    !(
+      (element.objectType === "TriState" || element.objectType === "ControlledInverter") &&
+      !element.state.value
+    )
+  );
+}
+
+function describe(element: CircuitElement): string {
+  if (element.objectType === "SubCircuit") return `SubCircuit "${element.localScope.name}"`;
+  let name = element.objectType;
+  const label = element.objectType === "Tunnel" ? element.identifier : element.label;
+  if (label) name += ` "${label}"`;
+  if (element.scope !== simulatedScope) name += ` in subcircuit "${element.scope.name}"`;
+  return name;
+}
+
+function joinNames(names: string[]): string {
+  if (names.length < 2) return names.join("");
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+function containsScope(subcircuit: CircuitElement, scope: Scope): boolean {
+  return (
+    subcircuit.localScope === scope ||
+    subcircuit.localScope.SubCircuit.some((sub: CircuitElement) => containsScope(sub, scope))
+  );
+}
+
+/**
+ * The element itself if it is in scope, otherwise the subcircuit in scope
+ * that contains it.
+ */
+function visibleElement(element: CircuitElement, scope: Scope): CircuitElement | undefined {
+  if (element.scope === scope) return element;
+  return scope.SubCircuit.find((sub: CircuitElement) => containsScope(sub, element.scope));
+}
+
+function sameItems<T>(a: Set<T>, b: Iterable<T>): boolean {
+  const set = new Set(b);
+  return a.size === set.size && [...a].every((item) => set.has(item));
+}
+
+/**
+ * Same conflict as previous: the same drivers on each wire or, if none are
+ * known, the same nodes. A passive branch added to the wire does not make it a
+ * new conflict.
+ */
+function sameConflict(
+  previous: Conflict,
+  type: string,
+  nodes: Set<Node>,
+  drivers: string,
+): boolean {
+  if (previous.type !== type) return false;
+  if (drivers) return previous.drivers === drivers;
+  return sameItems(previous.nodes, nodes);
+}
+
+function objectId(object: Node | CircuitElement): number {
+  if (!objectIds.has(object)) objectIds.set(object, ++objectCount);
+  return objectIds.get(object)!;
+}
+
+/**
+ * The driving pins (or elements) of each wire in a fixed order, so that drivers moved to
+ * another wire make a different key.
+ */
+function driverKey(groups: Array<Array<Node | CircuitElement>>): string {
+  return groups
+    .filter((group) => group.length)
+    .map((group) => [...new Set(group.map(objectId))].sort((a, b) => a - b).join(" "))
+    .sort()
+    .join();
+}
+
+/**
+ * Changes when nodes are deleted, connected to other nodes, their element is
+ * resized, a tunnel is renamed or gets paired differently, or they are no
+ * longer part of scope (subcircuit rebuild). Wire junctions take the bit width
+ * of what reaches them, so only pin widths count.
+ */
+function wiring(nodes: Set<Node>, scope: Scope): string | undefined {
+  if (![...nodes].every((node) => !node.deleted && visibleElement(node.parent, scope)))
+    return undefined;
+  return [...nodes]
+    .map((node) => {
+      const peers = node.connections
+        .map(objectId)
+        .sort((a: number, b: number) => a - b)
+        .join(" ");
+      let pin = isPin(node) ? `${node.bitWidth}` : "";
+      if (node.parent.objectType === "Tunnel") {
+        const tunnel = node.parent;
+        const paired = tunnel.scope.tunnelList[tunnel.identifier] || [];
+        pin += ` ${JSON.stringify(tunnel.identifier)} ${paired.length}`;
+      }
+      return `${peers}:${pin}`;
+    })
+    .join();
+}
+
+function showConflict() {
+  const conflict = conflicts.get(globalScope);
+  const message = conflict && !conflict.dismissed ? conflict.message : "";
+  if (message === shownMessage) return;
+  shownMessage = message;
+  useState().conflictMessage = message;
+}
+
+/**
+ * Called by update() before simulating. Drops conflicts whose circuit was
+ * replaced (undo, redo, load) or edited where the conflict is (deletion,
+ * rewiring, subcircuit rebuild). Then, if the conflict of the viewed circuit
+ * was dropped or another circuit is viewed, simulates it again from scratch:
+ * the pause left by a conflict elsewhere must not block this circuit, and a
+ * conflict that is still there is found and shown again. Pauses left by other
+ * errors stay until the canvas is clicked.
+ */
+export function refreshConflict() {
+  let retry = globalScope !== viewedScope;
+  viewedScope = globalScope;
+  conflicts.forEach((conflict, scope) => {
+    const kept = scopeList[scope.id] === scope;
+    if (kept && wiring(conflict.nodes, scope) === conflict.wiring) return;
+    conflicts.delete(scope);
+    if (kept && conflict.dismissed) closedConflicts.set(scope, conflict);
+    if (scope === globalScope) retry = true;
+  });
+  if (retry) {
+    if (errorFromConflictGet()) errorDetectedSet(false);
+    resetPending.add(globalScope);
+    updateSimulationSet(true);
+    updateCanvasSet(true);
+  }
+  showConflict();
+}
+
+/**
+ * Centers the view on the conflict of the circuit being viewed.
+ */
+export function focusConflict() {
+  const conflict = conflicts.get(globalScope);
+  if (!conflict) return;
+  const points = [...conflict.nodes]
+    .filter((node) => node.scope === globalScope && !node.deleted)
+    .map((node) => [node.absX(), node.absY()]);
+  conflict.elements.forEach((element) => {
+    const visible = !element.deleted && visibleElement(element, globalScope);
+    if (visible) points.push([visible.x, visible.y]);
+  });
+  if (!points.length) return;
+  const xs = points.map((p) => p[0]);
+  const ys = points.map((p) => p[1]);
+  const x = (Math.min(...xs) + Math.max(...xs)) / 2;
+  const y = (Math.min(...ys) + Math.max(...ys)) / 2;
+  globalScope.ox = width / 2 - x * globalScope.scale;
+  globalScope.oy = height / 2 - y * globalScope.scale;
+  gridUpdateSet(true);
+  updateCanvasSet(true);
+  scheduleUpdate(1);
+}
+
+/**
+ * Hides the message of the conflict of the circuit being viewed. It is shown
+ * again only for a different conflict.
+ */
+export function dismissConflict() {
+  const conflict = conflicts.get(globalScope);
+  if (conflict) conflict.dismissed = true;
+  showConflict();
+}
+
+/**
+ * @param groups - driving pins (or elements) per wire, for dismissal
+ */
+function report(
+  type: string,
+  message: string,
+  nodes: Set<Node>,
+  elements: CircuitElement[],
+  groups: Array<Array<Node | CircuitElement>> = [elements],
+) {
+  const drivers = driverKey(groups);
+  const previous = conflicts.get(simulatedScope) || closedConflicts.get(simulatedScope);
+  const dismissed =
+    !!previous && previous.dismissed && sameConflict(previous, type, nodes, drivers);
+  closedConflicts.delete(simulatedScope);
+  conflicts.set(simulatedScope, {
+    type,
+    message,
+    nodes,
+    elements,
+    drivers,
+    wiring: wiring(nodes, simulatedScope),
+    dismissed,
+  });
+  // The run after the pause must reach the fault again, also behind wires that settled before
+  resetPending.add(simulatedScope);
+  // A circuit not on screen gets the passing alert and pause it always got
+  if (simulatedScope === globalScope) errorDetectedSet(true, true);
+  else showError(message);
+  updateCanvasSet(true);
+  showConflict();
+}
+
+/**
+ * Called by play() before simulating scope.
+ * @returns whether scope must be simulated from reset nodes
+ */
+export function startConflictCheck(scope: Scope): boolean {
+  simulatedScope = scope;
+  return resetPending.delete(scope);
+}
+
+/**
+ * Removes the conflict of the simulated circuit, called when its simulation
+ * finishes without conflicts.
+ */
+export function clearConflict() {
+  closedConflicts.delete(simulatedScope);
+  if (!conflicts.delete(simulatedScope)) return;
+  updateCanvasSet(true);
+  showConflict();
+}
+
+/**
+ * @param pairs - [ourNode, theirNode] pairs from contentionPending.nodes()
+ */
+export function reportContention(pairs: [Node, Node][]) {
+  const nets: { nodes: Set<Node>; widths: boolean }[] = [];
+  pairs.forEach(([ourNode, theirNode]) => {
+    let net = nets.find((n) => n.nodes.has(ourNode));
+    if (!net) {
+      net = { nodes: connectedNodes(ourNode), widths: false };
+      nets.push(net);
+    }
+    if (ourNode.bitWidth !== theirNode.bitWidth) net.widths = true;
+  });
+  const nodes = new Set<Node>();
+  const drivers: CircuitElement[] = [];
+  const groups: Array<Array<Node | CircuitElement>> = [];
+  const clauses: string[] = [];
+  nets.forEach((net) => {
+    net.nodes.forEach((node) => nodes.add(node));
+    const netDrivers = [...new Set([...net.nodes].filter(isDriver).map((node) => node.parent))];
+    drivers.push(...netDrivers);
+    // Key dismissal on the driving pins, so moving a wire to another pin of the same element reopens it
+    groups.push([...net.nodes].filter(isDriver));
+    if (netDrivers.length > 1) {
+      clauses.push(
+        `${joinNames(netDrivers.map(describe).sort())} drive the same wire with different ${net.widths ? "bit widths" : "values"}`,
+      );
+    }
+  });
+  let message =
+    "Contention Error: One or more bus contentions in the circuit (check highlighted nodes)";
+  if (clauses.length) {
+    message = `Contention Error: ${clauses.sort().join("; ")}`;
+    if (clauses.length < nets.length) message += "; more contentions are highlighted";
+  }
+  report("contention", message, nodes, drivers, groups);
+}
+
+/**
+ * @param node - node whose bitwidth differs from its connected node other
+ */
+export function reportBitWidthMismatch(node: Node, other: Node) {
+  const nodes = connectedNodes(node, node.scope);
+  if (!nodes.has(other)) connectedNodes(other, other.scope).forEach((n) => nodes.add(n));
+  const pins = [...nodes].filter(isPin);
+  const names = [
+    ...new Set(
+      pins.map(
+        (pin) => `${describe(pin.parent)} (${pin.bitWidth} bit${pin.bitWidth > 1 ? "s" : ""})`,
+      ),
+    ),
+  ].sort();
+  const message =
+    names.length > 1
+      ? `BitWidth Error: ${joinNames(names)} are connected but have different bit widths`
+      : `BitWidth Error: ${node.bitWidth} and ${other.bitWidth}`;
+  report(
+    "bitwidth",
+    message,
+    nodes,
+    pins.map((pin) => pin.parent),
+  );
+}
+
+/**
+ * @param elem - the last element or node simulated before giving up
+ */
+export function reportStackLimit(elem: CircuitElement | Node) {
+  const message = "Simulation Stack limit exceeded: maybe due to cyclic paths or contention";
+  const element = elem.objectType === "Node" ? elem.parent : elem;
+  if (element !== element.scope.root) {
+    report(
+      "stack",
+      `${message} (last simulated: ${describe(element)})`,
+      new Set(element.nodeList),
+      [element],
+    );
+    return;
+  }
+  // A wire junction: point at the wire and the elements on it
+  const nodes = connectedNodes(elem, elem.scope);
+  const elements = [...new Set([...nodes].filter(isPin).map((pin) => pin.parent))];
+  report(
+    "stack",
+    elements.length
+      ? `${message} (last simulated: the wire connected to ${joinNames(elements.map(describe).sort())})`
+      : message,
+    nodes,
+    elements,
+  );
+}
+
+/**
+ * Draws the red highlight of the conflict of scope on top of it.
+ * @param scope - the circuit being rendered
+ */
+export function drawConflict(scope: Scope) {
+  const conflict = conflicts.get(scope);
+  const ctx = simulationArea.context;
+  if (!conflict || !ctx) return;
+  const { nodes } = conflict;
+  scope.wires.forEach((wire: any) => {
+    if (nodes.has(wire.node1) && nodes.has(wire.node2)) {
+      drawLine(
+        ctx,
+        wire.node1.absX(),
+        wire.node1.absY(),
+        wire.node2.absX(),
+        wire.node2.absY(),
+        "rgba(255, 0, 0, 0.5)",
+        8,
+      );
+    }
+  });
+  ctx.strokeStyle = "rgba(255, 0, 0, 0.8)";
+  ctx.lineWidth = correctWidth(3);
+  nodes.forEach((node) => {
+    if (node.scope !== scope || node.deleted || !isPin(node)) return;
+    ctx.beginPath();
+    arc(ctx, node.absX(), node.absY(), 10, 0, Math.PI * 2, 0, 0, "RIGHT");
+    ctx.stroke();
+  });
+  new Set(conflict.elements.map((element) => visibleElement(element, scope))).forEach((element) => {
+    if (!element) return;
+    ctx.beginPath();
+    rect2(
+      ctx,
+      -element.leftDimensionX - 5,
+      -element.upDimensionY - 5,
+      element.leftDimensionX + element.rightDimensionX + 10,
+      element.upDimensionY + element.downDimensionY + 10,
+      element.x,
+      element.y,
+      [element.direction, "RIGHT"][+element.directionFixed],
+    );
+    ctx.stroke();
+  });
+}

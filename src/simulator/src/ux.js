@@ -7,7 +7,8 @@ import { layoutModeGet } from './layoutMode'
 import {
     scheduleUpdate,
     wireToBeCheckedSet,
-    updateCanvasSet
+    updateCanvasSet,
+    updateSimulationSet,
 } from './engine'
 import { simulationArea } from './simulationArea'
 import logixFunction from './data'
@@ -174,7 +175,8 @@ function checkValidBitWidth() {
         selector === undefined ||
         selector.val() > 32 ||
         selector.val() < 1 ||
-        !$.isNumeric(selector.val())
+        !$.isNumeric(selector.val()) ||
+        !Number.isInteger(Number(selector.val()))
     ) {
         // fallback to previously saves state
         selector.val(selector.attr('old-val'))
@@ -187,10 +189,13 @@ export function objectPropertyAttributeUpdate() {
     checkValidBitWidth()
     scheduleUpdate()
     updateCanvasSet(true)
+    updateSimulationSet(true)
     wireToBeCheckedSet(1)
     let { value } = this
     if (this.type === 'number') {
         value = parseFloat(value)
+        // checkValidBitWidth cannot restore a width it never saw, so a fraction can still get here
+        if (this.name === 'newBitWidth' && !Number.isInteger(value)) return
     }
     if (simulationArea.lastSelected && simulationArea.lastSelected[this.name]) {
         simulationArea.lastSelected[this.name](value)
@@ -203,6 +208,7 @@ export function objectPropertyAttributeCheckedUpdate() {
     if (this.name === 'toggleLabelInLayoutMode') return // Hack to prevent toggleLabelInLayoutMode from toggling twice
     scheduleUpdate()
     updateCanvasSet(true)
+    updateSimulationSet(true)
     wireToBeCheckedSet(1)
     if (simulationArea.lastSelected && simulationArea.lastSelected[this.name]) {
         simulationArea.lastSelected[this.name](this.value)

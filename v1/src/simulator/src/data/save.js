@@ -2,7 +2,7 @@ import { scopeList } from '../circuit'
 import { resetup } from '../setup'
 import { update, updateSubcircuitSet } from '../engine'
 import { stripTags, showMessage } from '../utils'
-import { backUp } from './backupCircuit'
+import { backUp, stripRuntimeKeys } from './backupCircuit'
 import { simulationArea } from '../simulationArea'
 import { backgroundArea } from '../backgroundArea'
 import { findDimensions } from '../canvasApi'
@@ -14,9 +14,9 @@ import domtoimage from 'dom-to-image'
 import canvasToSvg from "canvas-to-svg"
 import { useProjectStore } from '#/store/projectStore'
 import { provideProjectName } from '#/components/helpers/promptComponent/PromptComponent.vue'
-import { UpdateProjectDetail } from '#/components/helpers/createNewProject/UpdateProjectDetail.vue'
-import { confirmOption } from '#/components/helpers/confirmComponent/ConfirmComponent.vue'
-import { getToken } from '#/pages/simulatorHandler.vue'
+import { openUpdateProjectDetail } from '#/utils/updateProjectDetail'
+import { confirmOption } from '#/utils/confirm'
+import { getToken } from '#/utils/auth'
 import { renderOrder } from '../metadata'
 
 // var projectName = undefined
@@ -131,7 +131,7 @@ export async function generateSaveData(name, setName = true) {
         // in/out nodes compared to the localscope input/output objects.
         updateSubcircuitSet(true);
         update(scopeList[id], true) // For any pending integrity checks on subcircuits
-        data.scopes.push(backUp(scopeList[id]))
+        data.scopes.push(stripRuntimeKeys(backUp(scopeList[id])))
     }
 
     // Save all circuits
@@ -139,8 +139,6 @@ export async function generateSaveData(name, setName = true) {
         saveScope(id)
     }
 
-    // convert to text
-    data = JSON.stringify(data)
     return data
 }
 
@@ -166,7 +164,7 @@ function download(filename, text) {
  * Function to generate image for the circuit
  * @param {string} imgType - ex: png,jpg etc.
  * @param {string} view - view type ex: full
- * @param {boolean} transparent - tranparent bg or not
+ * @param {boolean} transparent - transparent bg or not
  * @param {number} resolution - resolution of the image
  * @param {boolean=} down - will download if true
  * @category data
@@ -196,7 +194,7 @@ export function generateImage(
     if (imgType === 'svg') {
         simulationArea.context = new canvasToSvg(width, height)
         resolution = 1
-    } else if (imgType !== 'png') {
+    } else if (imgType !== 'png' && imgType !== 'webp') {
         transparent = false
     }
 
@@ -455,7 +453,7 @@ export default async function save() {
                     localStorage.removeItem('recover')
                     const responseJson = response.json()
                     responseJson.then((data) => {
-                        UpdateProjectDetail(data)
+                        openUpdateProjectDetail(data)
                     })
                 }
             })

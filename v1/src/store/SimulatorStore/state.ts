@@ -17,6 +17,7 @@ export interface State {
   }[];
   errorMessages: string[];
   successMessages: string[];
+  conflictMessage: string;
   circuit_name_clickable: boolean;
   dialogBox: {
     combinationalanalysis_dialog: boolean;
@@ -31,7 +32,7 @@ export interface State {
     export_project_dialog: boolean;
     import_project_dialog: boolean;
   };
-  combinationalAnalysis: Object;
+  combinationalAnalysis: object;
   subCircuitElementList: Array<LayoutElementGroup>;
   isEmptySubCircuitElementList: boolean;
 }
@@ -41,9 +42,7 @@ interface LayoutElementGroup {
   elements: any[];
 }
 
-export const useState = defineStore({
-  id: "simulatorStore.state",
-
+export const useState = defineStore("simulatorStore.state", {
   state: (): State => {
     return {
       title: "Welcome to CircuitVerse Simulator",
@@ -51,6 +50,7 @@ export const useState = defineStore({
       circuit_list: [],
       errorMessages: [],
       successMessages: [],
+      conflictMessage: "",
       circuit_name_clickable: false,
       dialogBox: {
         combinationalanalysis_dialog: false,

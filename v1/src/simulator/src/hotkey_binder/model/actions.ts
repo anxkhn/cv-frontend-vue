@@ -1,6 +1,6 @@
 /* eslint-disable import/no-cycle */
 import { defaultKeys } from "../defaultKeys";
-import { addShortcut } from "./addShortcut";
+import { addShortcut, ActionType } from "./addShortcut";
 import { updateHTML } from "../view/panel.ui";
 import { simulationArea } from "../../simulationArea";
 import { scheduleUpdate, wireToBeCheckedSet, updateCanvasSet } from "../../engine";
@@ -46,7 +46,7 @@ const getDefaultKeys = (): KeyMap => {
 const bindKeys = (keys: KeyMap, mode: "user" | "default"): void => {
   Object.entries(keys).forEach(([pref, key]) => {
     const normalizedKey = key.split(" ").join("");
-    addShortcut(normalizedKey, pref);
+    addShortcut(normalizedKey, pref as ActionType);
   });
   updateHTML(mode);
 };
@@ -66,17 +66,17 @@ export const checkUpdate = (): void => {
 };
 
 const syncKeys = (userK: KeyMap, defaultK: KeyMap): boolean => {
-  const hasAddedOrUpdated = addOrUpdateKeys(userK, defaultK);
+  const hasAddedOrUpdated = addMissingKeys(userK, defaultK);
   const hasRemoved = removeObsoleteKeys(userK, defaultK);
 
   return hasAddedOrUpdated || hasRemoved;
 };
 
-const addOrUpdateKeys = (userK: KeyMap, defaultK: KeyMap): boolean => {
+const addMissingKeys = (userK: KeyMap, defaultK: KeyMap): boolean => {
   let hasChanges = false;
 
   for (const key of Object.keys(defaultK)) {
-    if (!Object.hasOwn(userK, key) || userK[key] !== defaultK[key]) {
+    if (!Object.hasOwn(userK, key)) {
       userK[key] = defaultK[key];
       hasChanges = true;
     }
@@ -96,17 +96,6 @@ const removeObsoleteKeys = (userK: KeyMap, defaultK: KeyMap): boolean => {
   }
 
   return hasChanges;
-};
-
-/**
- * Add missing keys to user keys
- */
-const addMissingKeys = (userK: KeyMap): void => {
-  Object.entries(defaultKeys).forEach(([key, value]) => {
-    if (!userK[key]) {
-      userK[key] = value;
-    }
-  });
 };
 
 /**
@@ -297,6 +286,17 @@ export const moveElement = (direct: DirectionType) => (): void => {
     const newPosition = calculateNewPosition(direct, x, y);
     simulationArea.lastSelected.x = newPosition.x;
     simulationArea.lastSelected.y = newPosition.y;
+    // A nudge while a group drag is still held moves a member of the group, which must not join another net
+    const gesture = simulationArea.groupDrag;
+    if (
+      gesture &&
+      simulationArea.mouseDown &&
+      gesture.scope === globalScope &&
+      gesture.objects.includes(simulationArea.lastSelected) &&
+      simulationArea.lastSelected.objectType === "Node"
+    ) {
+      (simulationArea.lastSelected as { selectionDragged?: boolean }).selectionDragged = true;
+    }
     updateSystem();
   }
 };

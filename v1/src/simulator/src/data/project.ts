@@ -1,3 +1,4 @@
+// @ts-nocheck -- TODO: fix remaining type errors (generateSaveData/setProjectName JSDoc types) and remove
 /* eslint-disable guard-for-in */
 /* eslint-disable no-bitwise */
 /* eslint-disable import/no-cycle */
@@ -9,22 +10,65 @@ import { checkIfBackup } from "./backupCircuit";
 import { generateSaveData, getProjectName, setProjectName } from "./save";
 import load from "./load";
 import { SimulatorStore } from "#/store/SimulatorStore/SimulatorStore";
-import { confirmOption } from "#/components/helpers/confirmComponent/ConfirmComponent.vue";
+import { confirmOption } from "#/utils/confirm";
 
 /**
  * Helper function to recover unsaved data
  * @category data
  */
 export async function recoverProject() {
-  if (localStorage.getItem("recover")) {
-    const recover = localStorage.getItem("recover");
-    const data = recover ? JSON.parse(recover) : {};
-    if (await confirmOption(`Would you like to recover: ${data.name}`)) {
-      load(data);
-    }
-    localStorage.removeItem("recover");
-  } else {
+  const recoverData = localStorage.getItem("recover");
+
+  if (!recoverData) {
     showError("No recover project found");
+    return;
+  }
+
+  let data: any;
+  try {
+    data = JSON.parse(recoverData);
+  } catch (parseError) {
+    showError("Recovery data is corrupted and cannot be parsed");
+    localStorage.removeItem("recover");
+    console.error("Parse error:", parseError);
+    return;
+  }
+
+  if (!data || typeof data !== "object") {
+    showError("Recovery data is invalid");
+    localStorage.removeItem("recover");
+    return;
+  }
+
+  if (!data.scopes || !Array.isArray(data.scopes) || data.scopes.length === 0) {
+    showError("Recovery data contains no valid circuits");
+    localStorage.removeItem("recover");
+    return;
+  }
+
+  const projectName = data.name || "Untitled";
+
+  let confirmed: string | boolean;
+  try {
+    confirmed = await confirmOption(`Would you like to recover: ${projectName}?`);
+  } catch (confirmError) {
+    showError("Recovery confirmation failed");
+    console.error("Confirm error:", confirmError);
+    return;
+  }
+
+  if (!confirmed) {
+    // Keep recovery data so the user can retry via Project → Recover Project
+    return;
+  }
+
+  try {
+    load(data);
+    showMessage(`Project "${projectName}" recovered successfully`);
+    localStorage.removeItem("recover");
+  } catch (loadError) {
+    showError("Failed to load recovered project");
+    console.error("Load error:", loadError);
   }
 }
 
@@ -93,6 +137,7 @@ export function projectSavedSet(param: boolean) {
 export async function saveOffline() {
   const data = await generateSaveData("");
   if (data instanceof Error) return;
+  if (!projectId) projectId = generateId();
   localStorage.setItem(projectId, data);
   const projectList = localStorage.getItem("projectList");
   const temp = projectList ? JSON.parse(projectList) : {};

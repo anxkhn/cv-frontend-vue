@@ -111,7 +111,7 @@ const plotArea = {
     },
     // download as image
     download() {
-        if(isTauri()){
+        if (isTauri()) {
             this.downloadImageDesktop()
             return
         }
@@ -162,9 +162,17 @@ const plotArea = {
     // Setup function, called on page load
     setup() {
         this.canvas = document.getElementById('plotArea')
+        // Guard against null canvas (may be unmounted in Verilog mode)
+        if (!this.canvas) return
         if (!embed) {
             this.ctx = this.canvas.getContext('2d')
         }
+
+        // Clear any existing interval to prevent duplicates on remount
+        if (this.timeOutPlot) {
+            clearInterval(this.timeOutPlot)
+        }
+
         this.timeOutPlot = setInterval(() => {
             plotArea.plot()
         }, frameInterval)
@@ -186,7 +194,8 @@ const plotArea = {
     calibrate() {
         var recommendedUnit = Math.max(20, Math.round(this.unitUsed * 3))
         this.cycleUnit = recommendedUnit
-        $('#timing-diagram-units').val(recommendedUnit)
+        const unitsEl = document.getElementById('timing-diagram-units')
+        if (unitsEl) unitsEl.value = recommendedUnit
         this.reset()
     },
     // Get current time in clock cycles
@@ -209,21 +218,22 @@ const plotArea = {
         var unitUsed = this.unitUsed
         var units = this.cycleUnit
         var utilization = Math.round((unitUsed * 10000) / units) / 100
-        $('#timing-diagram-log').html(
-            `Utilization: ${Math.round(unitUsed)} Units (${utilization}%)`
-        )
+        const logEl = document.getElementById('timing-diagram-log')
+        if (logEl) {
+            logEl.innerHTML = `Utilization: ${Math.round(unitUsed)} Units (${utilization}%)`
+        }
         if (utilization >= 90 || utilization <= 10) {
             var recommendedUnit = Math.max(20, Math.round(unitUsed * 3))
-            $('#timing-diagram-log').append(
-                ` Recommended Units: ${recommendedUnit}`
-            )
-            $('#timing-diagram-log').css('background-color', dangerColor)
+            if (logEl) {
+                logEl.insertAdjacentHTML('beforeend', ` Recommended Units: ${recommendedUnit}`)
+                logEl.style.backgroundColor = dangerColor
+            }
             if (utilization >= 100) {
                 this.clear()
                 return
             }
         } else {
-            $('#timing-diagram-log').css('background-color', normalColor)
+            if (logEl) logEl.style.backgroundColor = normalColor
         }
 
         var width = this.width
@@ -439,6 +449,17 @@ const plotArea = {
     },
     // Driver function to render and update
     plot() {
+        // Check if canvas is available (may be unmounted in Verilog mode)
+        if (!this.canvas) {
+            this.canvas = document.getElementById('plotArea')
+            if (this.canvas && !embed) {
+                this.ctx = this.canvas.getContext('2d')
+            }
+        }
+        if (!this.canvas) return
+
+        if (typeof globalScope === 'undefined' || !globalScope) return
+
         const simulatorMobileStore = useSimulatorMobileStore()
         const { showCanvas } = toRefs(simulatorMobileStore)
         if (embed) return
@@ -448,7 +469,7 @@ const plotArea = {
             showCanvas.value = false
             return
         }
-       showCanvas.value = true
+        showCanvas.value = true
 
         this.update()
         this.render()
